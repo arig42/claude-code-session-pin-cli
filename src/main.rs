@@ -48,6 +48,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Cmd {
     /// Bookmark a session (auto-detects the one you just quit when no uuid given)
+    #[command(visible_aliases = ["add", "pin"])]
     Insert {
         /// Bookmark name, or `slug=<name>` (defaults to Claude's session slug)
         name: Option<String>,
@@ -73,7 +74,7 @@ enum Cmd {
         arg: Option<String>,
     },
     /// Print a session's resume command (and copy it); --run to exec it
-    #[command(visible_alias = "sel")]
+    #[command(visible_aliases = ["sel", "use"])]
     Select {
         key: String,
         #[arg(long = "run")]
@@ -1176,8 +1177,8 @@ fn cmd_rename(key: &str, new: &str) {
 // main
 // --------------------------------------------------------------------------- //
 const KNOWN_SUBCOMMANDS: &[&str] = &[
-    "insert", "list", "ls", "select", "sel", "history", "hist", "delete", "rm", "del", "rename",
-    "mv", "help",
+    "insert", "add", "pin", "list", "ls", "select", "sel", "use", "history", "hist", "delete",
+    "rm", "del", "rename", "mv", "help",
 ];
 
 /// Pure argv rewriter (tested): applies default dispatch and the `--<digits>`

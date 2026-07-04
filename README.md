@@ -61,9 +61,9 @@ cp commands/ccpin.md ~/.claude/commands/ccpin.md
 
 | Command | Aliases | What it does |
 |---|---|---|
-| `insert [name\|slug=NAME] [uuid] [-y] [--pick] [--fallback NAME] [--recap TEXT]` | — | Bookmark a session (auto-detects the one you just quit when no uuid given). |
+| `insert [name\|slug=NAME] [uuid] [-y] [--pick] [--fallback NAME] [--recap TEXT]` | `add`, `pin` | Bookmark a session (auto-detects the one you just quit when no uuid given). |
 | `list [offset \| . \| ~/path]` | `ls` | Your bookmarks: `list` (10/page), `list 10` (#11+), `list .` / `list ~/path` (by repo). |
-| `select <N\|name> [--run]` | `sel` | Print the resume command and copy it to the clipboard; `--run` execs it. |
+| `select <N\|name> [--run]` | `sel`, `use` | Print the resume command and copy it to the clipboard; `--run` execs it. |
 | `history [--N] [count \| . \| ~/path]` | `hist` | Browse Claude's session history (default 20; `--100`; `.` / `~/path` by repo). |
 | `delete <spec…> \| --all [-y]` | `rm`, `del`¹ | Remove bookmarks (indices, names, ranges, or all). |
 | `rename <N\|name> <new>` | `mv` | Relabel a bookmark. |
