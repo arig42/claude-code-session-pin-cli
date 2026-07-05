@@ -10,7 +10,10 @@ keeps a curated, named list that outlives retention, and reprints the resume com
 demand.
 
 ```text
-$ ccpin                       # list your bookmarks
+$ ccpin                       # bookmarks for the current repo (cwd)
+#1   add-oauth-login       "claude --resume a1b2c3d4-…"  [260115-1420]  ~/code/acme-web
+
+$ ccpin -a                    # -a / --all: bookmarks across every repo
 #1   add-oauth-login       "claude --resume a1b2c3d4-…"  [260115-1420]  ~/code/acme-web
 #2   fix-payment-webhook   "claude --resume b2c3d4e5-…"  [260114-0930]  ~/code/billing-api
 
@@ -62,9 +65,9 @@ cp commands/ccpin.md ~/.claude/commands/ccpin.md
 | Command | Aliases | What it does |
 |---|---|---|
 | `insert [name\|slug=NAME] [uuid] [-y] [--pick] [--fallback NAME] [--recap TEXT]` | `add`, `pin` | Bookmark a session (auto-detects the one you just quit when no uuid given). |
-| `list [offset \| . \| ~/path]` | `ls` | Your bookmarks: `list` (10/page), `list 10` (#11+), `list .` / `list ~/path` (by repo). |
+| `list [-a] [offset \| . \| ~/path]` | `ls` | Bookmarks for the current repo (10/page); `list -a` spans every repo, `list 10` (#11+), `list .` / `list ~/path` (by repo). |
 | `select <N\|name> [--run]` | `sel`, `use` | Print the resume command and copy it to the clipboard; `--run` execs it. |
-| `history [--N] [count \| . \| ~/path]` | `hist` | Browse Claude's session history (default 20; `--100`; `.` / `~/path` by repo). |
+| `history [-a] [--N] [count \| . \| ~/path]` | `hist` | Browse the current repo's Claude sessions (default 20; `--100`; `history -a` spans every repo; `.` / `~/path` by repo). |
 | `delete <spec…> \| --all [-y]` | `rm`, `del`¹ | Remove bookmarks (indices, names, ranges, or all). |
 | `rename <N\|name> <new>` | `mv` | Relabel a bookmark. |
 
@@ -72,11 +75,12 @@ cp commands/ccpin.md ~/.claude/commands/ccpin.md
 
 ### Default dispatch (shortcuts)
 
-- `ccpin` (no args) → `list`.
+- `ccpin` (no args) → `list` (current repo).
+- `ccpin -a` / `ccpin --all` → `list -a` (every repo).
 - `ccpin <id>` → `select <id>` (e.g. `ccpin 1` resumes bookmark #1).
 - `ccpin <name>` → `select <name>`.
 - `ccpin .` / `ccpin ~/path` → `list .` / `list ~/path` (a bare path lists that repo).
-- Anything starting with a known verb or a flag is parsed normally.
+- Anything else starting with a known verb or a flag is parsed normally.
 
 ### Bookmark name precedence
 

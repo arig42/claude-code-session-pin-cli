@@ -1,3 +1,4 @@
 /target/
 /.claude/
+/.local/
 .DS_Store

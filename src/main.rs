@@ -67,9 +67,12 @@ enum Cmd {
         #[arg(long = "recap")]
         recap: Option<String>,
     },
-    /// List your bookmarks: `list` (10/page), `list 10` (#11+), `list .|~/path` (by repo); alias `ls`
+    /// List bookmarks for the current dir (10/page); `-a` for all repos, `list .|~/path` for a repo; alias `ls`
     #[command(visible_alias = "ls")]
     List {
+        /// Show bookmarks from every repo (default: current dir only)
+        #[arg(short = 'a', long = "all")]
+        all: bool,
         /// Offset (number) or a repo path filter (`.`, `~/…`, `/…`)
         arg: Option<String>,
     },
@@ -80,9 +83,12 @@ enum Cmd {
         #[arg(long = "run")]
         run: bool,
     },
-    /// Browse Claude's session history (default 20; `history --100`; `history .|~/path` by repo)
+    /// Browse the current dir's Claude sessions (default 20; `--100`; `-a` for all repos; `.|~/path` by repo)
     #[command(visible_alias = "hist")]
     History {
+        /// Show sessions from every repo (default: current dir only)
+        #[arg(short = 'a', long = "all")]
+        all: bool,
         /// How many to show (also accepts `--N`, e.g. `history --100`)
         #[arg(short = 'n', long = "num")]
         num: Option<usize>,
@@ -882,52 +888,58 @@ fn print_bm_row(idx: usize, bm: &Bookmark) {
     );
 }
 
-fn cmd_list(arg: Option<String>) {
+/// Pure page selector (tested): the absolute 1-based indices to print for a page.
+/// `scope_dir` = None means all repos; Some(dir) keeps only bookmarks in that dir.
+/// Indices are positions in the full sorted list, so `select N` stays valid.
+fn page_indices(bms: &[Bookmark], scope_dir: Option<&str>, offset: usize, page: usize) -> Vec<usize> {
+    bms.iter()
+        .enumerate()
+        .filter(|(_, bm)| scope_dir.is_none_or(|d| norm_path(&bm.cwd) == d))
+        .map(|(i, _)| i + 1)
+        .skip(offset)
+        .take(page)
+        .collect()
+}
+
+fn cmd_list(all: bool, arg: Option<String>) {
     let bms = sorted_bookmarks();
     if bms.is_empty() {
         println!("no bookmarks yet — run 'ccpin insert'");
         return;
     }
 
-    // path-filter mode: `list .` / `list ~/path` -> all bookmarks for that repo
-    // (keeps each bookmark's absolute index so `select N` still works).
+    // Scope defaults to the current dir; `-a` widens to all repos; an explicit
+    // path arg targets that repo. A numeric arg is an offset into the scope.
+    let mut scope_dir: Option<String> = if all { None } else { Some(expand_path(".")) };
+    let mut offset = 0usize;
     if let Some(a) = arg.as_deref() {
         if is_path_arg(a) {
-            let target = expand_path(a);
-            let mut found = 0;
-            for (i, bm) in bms.iter().enumerate() {
-                if norm_path(&bm.cwd) == target {
-                    print_bm_row(i + 1, bm);
-                    found += 1;
+            scope_dir = Some(expand_path(a));
+        } else {
+            match a.parse::<usize>() {
+                Ok(n) => offset = n,
+                Err(_) => {
+                    usage_err("list: expected an offset (number) or a path (. or ~/<path>)")
                 }
             }
-            if found == 0 {
-                println!("no bookmarks for {}", tilde(&target));
-            }
-            return;
         }
     }
 
-    // offset mode (10/page)
-    let offset = match arg.as_deref() {
-        None => 0,
-        Some(a) => match a.parse::<usize>() {
-            Ok(n) => n,
-            Err(_) => usage_err("list: expected an offset (number) or a path (. or ~/<path>)"),
-        },
-    };
-    for (i, bm) in bms.iter().enumerate() {
-        let idx = i + 1;
-        if idx <= offset {
-            continue;
-        }
-        if idx > offset + 10 {
-            break;
-        }
-        print_bm_row(idx, bm);
+    let page = page_indices(&bms, scope_dir.as_deref(), offset, 10);
+    for idx in &page {
+        print_bm_row(*idx, &bms[*idx - 1]);
     }
-    if offset >= bms.len() {
-        println!("(no more — {} bookmark(s) total)", bms.len());
+
+    if page.is_empty() {
+        let total = match scope_dir.as_deref() {
+            None => bms.len(),
+            Some(d) => bms.iter().filter(|b| norm_path(&b.cwd) == d).count(),
+        };
+        match (scope_dir.as_deref(), total) {
+            (Some(d), 0) => println!("no bookmarks for {}", tilde(d)),
+            (Some(d), n) => println!("(no more — {n} bookmark(s) in {})", tilde(d)),
+            (None, n) => println!("(no more — {n} bookmark(s) total)"),
+        }
     }
 }
 
@@ -975,14 +987,15 @@ fn cmd_select(key: &str, run: bool) {
     }
 }
 
-fn cmd_history(num: Option<usize>, arg: Option<String>) {
+fn cmd_history(all: bool, num: Option<usize>, arg: Option<String>) {
     let hist = read_history();
     if hist.is_empty() {
         die("no history.jsonl found (or it is empty)");
     }
 
-    // arg is either a repo path filter or a positional count
-    let mut path_filter: Option<String> = None;
+    // Scope defaults to the current dir; `-a` widens to all repos; an explicit
+    // path arg targets that repo. A numeric arg is a positional count.
+    let mut path_filter: Option<String> = if all { None } else { Some(expand_path(".")) };
     let mut pos_count: Option<usize> = None;
     if let Some(a) = arg {
         if is_path_arg(&a) {
@@ -1036,10 +1049,8 @@ fn cmd_history(num: Option<usize>, arg: Option<String>) {
         rows.retain(|(_, _, _, p)| norm_path(p) == *pf);
     }
 
-    // limit: --num / positional count win; else 20 normally, or all when filtering by path
-    let limit = num
-        .or(pos_count)
-        .unwrap_or(if path_filter.is_some() { usize::MAX } else { 20 });
+    // limit: --num / positional count win; else 20 in every scope
+    let limit = num.or(pos_count).unwrap_or(20);
 
     let mut shown = 0;
     for (i, (ts, sid, label, path)) in rows.into_iter().take(limit).enumerate() {
@@ -1196,7 +1207,10 @@ fn preprocess_argv(raw: Vec<String>) -> Vec<String> {
         return out;
     }
     let first = rest[0].as_str();
-    if !first.starts_with('-') && !KNOWN_SUBCOMMANDS.contains(&first) {
+    if first == "-a" || first == "--all" {
+        // a leading scope flag (`cs -a`) lists all repos, mirroring bare `cs` -> list
+        out.push("list".into());
+    } else if !first.starts_with('-') && !KNOWN_SUBCOMMANDS.contains(&first) {
         // a bare path (`cs .`, `cs ~/x`) lists that repo; anything else selects
         out.push(if is_path_arg(first) { "list" } else { "select" }.into());
     }
@@ -1234,14 +1248,14 @@ fn main() {
             fallback,
             recap,
         } => cmd_insert(name, uuid, yes, pick, fallback, recap),
-        Cmd::List { arg } => cmd_list(arg),
+        Cmd::List { all, arg } => cmd_list(all, arg),
         Cmd::Select { key, run } => {
             if key.is_empty() {
                 usage_err("select: need an index or name");
             }
             cmd_select(&key, run);
         }
-        Cmd::History { num, arg } => cmd_history(num, arg),
+        Cmd::History { all, num, arg } => cmd_history(all, num, arg),
         Cmd::Delete { keys, all, yes } => cmd_delete(keys, all, yes),
         Cmd::Rename { key, new } => cmd_rename(&key, &new),
     }
@@ -1405,8 +1419,41 @@ mod tests {
             p(&["history", "--100"]),
             vec!["ccpin", "history", "--num", "100"]
         );
-        // leading flag: no default dispatch injected
-        assert_eq!(p(&["--all"]), vec!["ccpin", "--all"]);
+        // leading scope flag -> list (mirrors bare `ccpin` -> list)
+        assert_eq!(p(&["-a"]), vec!["ccpin", "list", "-a"]);
+        assert_eq!(p(&["--all"]), vec!["ccpin", "list", "--all"]);
+        // scope flag after an explicit subcommand is passed through untouched
+        assert_eq!(p(&["ls", "-a"]), vec!["ccpin", "ls", "-a"]);
+        assert_eq!(p(&["history", "-a"]), vec!["ccpin", "history", "-a"]);
+        // other leading flags: no default dispatch injected
+        assert_eq!(p(&["--nope"]), vec!["ccpin", "--nope"]);
+    }
+
+    #[test]
+    fn page_indices_scope_and_offset() {
+        fn bm(cwd: &str) -> Bookmark {
+            Bookmark {
+                name: cwd.into(),
+                uuid: "u".into(),
+                cwd: cwd.into(),
+                slug: String::new(),
+                first_prompt: String::new(),
+                ts: 0,
+                inserted_at: 0,
+                recap: None,
+            }
+        }
+        let bms = vec![bm("/a"), bm("/b"), bm("/a"), bm("/c"), bm("/a")];
+        // all repos (None): absolute indices, paginated
+        assert_eq!(page_indices(&bms, None, 0, 10), vec![1, 2, 3, 4, 5]);
+        assert_eq!(page_indices(&bms, None, 2, 2), vec![3, 4]);
+        assert_eq!(page_indices(&bms, None, 0, 2), vec![1, 2]);
+        // scope filter keeps only matches, but with their ABSOLUTE indices
+        assert_eq!(page_indices(&bms, Some("/a"), 0, 10), vec![1, 3, 5]);
+        // offset applies within the filtered scope
+        assert_eq!(page_indices(&bms, Some("/a"), 1, 10), vec![3, 5]);
+        // no matches -> empty
+        assert_eq!(page_indices(&bms, Some("/zzz"), 0, 10), Vec::<usize>::new());
     }
 
     #[test]
